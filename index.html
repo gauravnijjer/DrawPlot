@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Line Draw — animate line illustrations</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+<style>
+  :root{ --ink:#e8e2d6; --dim:#8a857a; --line:#2a2a2a; --panelbg:rgba(8,8,8,0.92); }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; background:#000; overflow:hidden; height:100%;
+    font-family:'DM Mono', ui-monospace, monospace; color:var(--ink); }
+  canvas{ display:block; }
+
+  /* ---------- settings panel ---------- */
+  #panel{ position:fixed; top:0; left:0; bottom:0; width:302px; background:var(--panelbg);
+    border-right:1px solid var(--line); overflow-y:auto; padding:16px 16px 64px 16px;
+    font-size:11px; line-height:1.5; z-index:20; transition:transform .22s ease; }
+  #panel.hidden{ transform:translateX(-100%); }
+  #panel::-webkit-scrollbar{ width:6px; } #panel::-webkit-scrollbar-thumb{ background:#333; }
+  #panel h1{ font-size:12px; font-weight:500; letter-spacing:.18em; text-transform:uppercase; margin:0 0 2px 0; }
+  #panel .sub{ color:var(--dim); font-size:10px; margin-bottom:14px; }
+  .section{ margin:18px 0 6px 0; padding-top:12px; border-top:1px solid var(--line);
+    font-size:10px; letter-spacing:.22em; text-transform:uppercase; color:var(--dim); }
+  .row{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin:7px 0; }
+  .row label{ flex:1; color:var(--ink); white-space:nowrap; }
+  .row .val{ color:var(--dim); min-width:34px; text-align:right; font-size:10px; }
+  input[type=range]{ flex:1.2; -webkit-appearance:none; appearance:none; background:transparent; height:18px; }
+  input[type=range]::-webkit-slider-runnable-track{ height:1px; background:#444; }
+  input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:9px; height:9px; border-radius:50%;
+    background:var(--ink); margin-top:-4px; cursor:pointer; }
+  input[type=range]::-moz-range-track{ height:1px; background:#444; }
+  input[type=range]::-moz-range-thumb{ width:9px; height:9px; border-radius:50%; background:var(--ink); border:none; cursor:pointer; }
+  input[type=color]{ width:34px; height:20px; padding:0; border:1px solid #444; background:transparent; cursor:pointer; }
+  select{ background:#000; color:var(--ink); border:1px solid #444; font-family:inherit; font-size:10px;
+    padding:2px 4px; max-width:150px; }
+  input[type=checkbox]{ accent-color:#c9c2b4; }
+  button{ background:transparent; color:var(--ink); border:1px solid #444; font-family:inherit;
+    font-size:10px; letter-spacing:.06em; padding:5px 9px; cursor:pointer; text-transform:uppercase; }
+  button:hover{ border-color:var(--ink); }
+  button.rec-on{ border-color:#ff5544; color:#ff5544; }
+  .btnrow{ display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+  .hint{ color:var(--dim); font-size:10px; margin-top:4px; }
+
+  /* ---------- overlays ---------- */
+  #drop-hint{ position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.7); border:1px dashed #555; z-index:40; font-size:12px;
+    letter-spacing:.2em; text-transform:uppercase; pointer-events:none; }
+  #busy{ position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.65); z-index:50; font-size:11px; letter-spacing:.25em; text-transform:uppercase; }
+  #about{ position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); width:min(460px, 88vw);
+    background:var(--panelbg); border:1px solid var(--line); padding:22px; z-index:60; display:none;
+    font-size:11px; line-height:1.7; }
+  #about h2{ font-size:12px; letter-spacing:.2em; text-transform:uppercase; margin:0 0 10px 0; font-weight:500; }
+  #about .credit{ margin-top:14px; padding-top:10px; border-top:1px solid var(--line); color:var(--dim); font-size:10px; }
+  #about a{ color:var(--ink); }
+  #footer{ position:fixed; right:12px; bottom:8px; z-index:15; font-size:9px; letter-spacing:.08em;
+    color:#5a564e; user-select:none; }
+  #footer a{ color:#5a564e; text-decoration:none; border-bottom:1px dotted #444; }
+  #toast{ position:fixed; bottom:34px; right:12px; z-index:55; font-size:10px; letter-spacing:.1em;
+    color:var(--dim); opacity:0; transition:opacity .3s; }
+</style>
+</head>
+<body>
+
+<div id="panel"></div>
+<div id="drop-hint">drop image to trace</div>
+<div id="busy">tracing image …</div>
+<div id="toast"></div>
+
+<div id="about">
+  <h2>Line Draw</h2>
+  Upload a PNG or JPEG of a single-line illustration. The tool traces it into
+  strokes and animates the drawing on a blank canvas, like a hand with a pen.
+  <br><br>
+  Keys — <b>S</b> panel · <b>Space</b> play/pause · <b>R</b> restart ·
+  <b>V</b> record video · <b>P</b> save PNG · <b>?</b> this window
+  <br><br>
+  Best input: clean line art, decent contrast, lines not too thick. If the
+  trace looks wrong, adjust <i>threshold</i> and <i>line polarity</i> first,
+  then <i>detail</i>. Video exports as WebM at the current canvas size.
+  <div class="credit">
+    Free to use and share. Built with Claude (Anthropic).<br>
+    © Gaurav Singh Nijjer 2026 · <a href="https://gauravnijjer.com" target="_blank">gauravnijjer.com</a>
+  </div>
+</div>
+
+<div id="footer">© <a href="https://gauravnijjer.com" target="_blank">Gaurav Singh Nijjer</a> 2026</div>
+
+<input type="file" id="file-in" accept="image/png,image/jpeg" style="display:none">
+<input type="file" id="settings-in" accept="application/json" style="display:none">
+
+<script>
+'use strict';
+
+/* =========================================================
+   CONFIG — single calibration point. Panel controls are
+   wired to these keys through the BINDINGS array below.
+   ========================================================= */
+const CONFIG = {
+  // image tracing
+  threshold : 128,       // 0..255 cut between ink and paper
+  polarity  : 'auto',    // auto | dark | light  (which pixels are ink)
+  detail    : 1.6,       // path simplification, lower = more detail
+  rounding  : 1,         // corner-cut smoothing passes 0..3
+  minStroke : 16,        // discard strokes shorter than this (display px)
+
+  // line
+  lineType  : 'solid',   // solid | dotted | dashed | taper | rough
+  weight    : 3,
+  lineColor : '#ffe6bd',
+  dotSpacing: 11,
+  dashLen   : 14,
+  gapLen    : 9,
+  multicolor: false,     // per-dot hue drift, drone-show style
+
+  // animation
+  speed     : 620,       // px per second
+  variance  : 0.35,      // 0..1 per-stroke speed randomness
+  strokePause: 0.15,     // seconds of pen-lift between strokes
+  drawOrder : 'nearest', // nearest | longest | leftright | random
+  easing    : true,      // ease in/out per stroke
+  jitter    : 1.2,       // hand wobble in px
+  boil      : true,      // re-jitter over time (boiling line)
+  boilFps   : 8,
+  loop      : true,
+  loopStyle : 'fade',    // restart | fade | undraw
+  hold      : 1.6,       // seconds to hold finished drawing
+
+  // effects
+  glow      : 26,
+  glowColor : '#ff9a2e',
+  glowUseLine: false,    // glow takes the line colour instead
+  hotCore   : true,      // bright inner pass over the stroke
+  bg        : '#000000',
+
+  // canvas
+  canvasSize: 'fit'      // fit | 1920x1080 | 1080x1080 | 1080x1920
+};
+const DEFAULTS = JSON.parse(JSON.stringify(CONFIG));
+const PROC_MAX = 780;    // max processing dimension for the raster trace
+const RS = 2.5;          // resample spacing in display px
+
+/* which config keys force a re-trace of the raster,
+   and which only need the display strokes rebuilt */
+const REPROCESS_KEYS = ['threshold','polarity','detail','rounding'];
+const REBUILD_KEYS   = ['minStroke','drawOrder'];
+
+const BINDINGS = [
+  { section:'image' },
+  { type:'buttons', buttons:[
+      { label:'upload image', act:()=>document.getElementById('file-in').click() },
+      { label:'demo', act:loadDemo } ] },
+  { key:'threshold', label:'threshold', type:'range', min:10, max:245, step:1 },
+  { key:'polarity',  label:'line polarity', type:'select',
+    options:[['auto','auto'],['dark','dark lines'],['light','light lines']] },
+  { key:'detail',    label:'detail', type:'range', min:0.6, max:5, step:0.1, invertHint:true },
+  { key:'rounding',  label:'rounding', type:'range', min:0, max:3, step:1 },
+  { key:'minStroke', label:'min stroke', type:'range', min:2, max:120, step:1 },
+
+  { section:'line' },
+  { key:'lineType', label:'type', type:'select',
+    options:[['solid','solid'],['dotted','dotted'],['dashed','dashed'],['taper','taper'],['rough','rough']] },
+  { key:'weight',    label:'thickness', type:'range', min:0.5, max:16, step:0.5 },
+  { key:'lineColor', label:'colour', type:'color' },
+  { key:'dotSpacing',label:'dot spacing', type:'range', min:4, max:40, step:1, showIf:()=>CONFIG.lineType==='dotted' },
+  { key:'dashLen',   label:'dash length', type:'range', min:4, max:40, step:1, showIf:()=>CONFIG.lineType==='dashed' },
+  { key:'gapLen',    label:'gap length', type:'range', min:2, max:40, step:1, showIf:()=>CONFIG.lineType==='dashed' },
+  { key:'multicolor',label:'multicolour dots', type:'check', showIf:()=>CONFIG.lineType==='dotted' },
+
+  { section:'animation' },
+  { key:'speed',     label:'speed px/s', type:'range', min:40, max:3000, step:10 },
+  { key:'variance',  label:'speed variance', type:'range', min:0, max:1, step:0.01 },
+  { key:'strokePause',label:'pen lift s', type:'range', min:0, max:1.5, step:0.01 },
+  { key:'drawOrder', label:'draw order', type:'select',
+    options:[['nearest','nearest (pen travel)'],['longest','longest first'],['leftright','left to right'],['random','random']] },
+  { key:'easing',    label:'ease strokes', type:'check' },
+  { key:'jitter',    label:'hand jitter', type:'range', min:0, max:8, step:0.1 },
+  { key:'boil',      label:'boiling line', type:'check' },
+  { key:'boilFps',   label:'boil fps', type:'range', min:2, max:24, step:1, showIf:()=>CONFIG.boil },
+  { key:'loop',      label:'loop', type:'check' },
+  { key:'loopStyle', label:'loop style', type:'select',
+    options:[['restart','hard restart'],['fade','fade out'],['undraw','undraw']], showIf:()=>CONFIG.loop },
+  { key:'hold',      label:'hold s', type:'range', min:0, max:8, step:0.1 },
+
+  { section:'effects' },
+  { key:'glow',      label:'glow', type:'range', min:0, max:80, step:1 },
+  { key:'glowColor', label:'glow colour', type:'color', showIf:()=>!CONFIG.glowUseLine },
+  { key:'glowUseLine',label:'glow = line colour', type:'check' },
+  { key:'hotCore',   label:'hot core', type:'check' },
+  { key:'bg',        label:'background', type:'color' },
+
+  { section:'canvas + export' },
+  { key:'canvasSize', label:'canvas', type:'select',
+    options:[['fit','fit window'],['1920x1080','1920 × 1080'],['1080x1080','1080 × 1080'],['1080x1920','1080 × 1920']] },
+  { type:'buttons', buttons:[
+      { label:'restart', act:()=>resetAnim(true) },
+      { label:'play / pause', act:togglePlay } ] },
+  { type:'buttons', buttons:[
+      { label:'record video', act:toggleRecording, id:'rec-btn' },
+      { label:'save png', act:savePNG } ] },
+  { type:'buttons', buttons:[
+      { label:'save settings', act:saveSettings },
+      { label:'load settings', act:()=>document.getElementById('settings-in').click() } ] },
+  { type:'buttons', buttons:[
+      { label:'reset defaults', act:resetDefaults },
+      { label:'about ?', act:toggleAbout } ] },
+  { type:'hint', text:'S panel · Space play · R restart · V record · P png' }
+];
+
+/* =========================================================
+   STATE
+   ========================================================= */
+let srcImage   = null;   // HTMLImageElement of the upload
+let rawStrokes = [];     // arrays of {x,y} in processed-image space
+let procW = 0, procH = 0;
+let strokes    = [];     // display strokes {pts, len, speedMul, seed}
+let bufferG    = null;   // completed strokes cached here
+let anim = { idx:0, dist:0, pauseLeft:0, phase:'draw', t:0, playing:true, fadeA:1 };
+let boilSeed = 0, boilTimer = 0;
+let recorder = null, recChunks = [], recording = false, recWaitCycle = false;
+let cnv = null;
+
+/* =========================================================
+   GEOMETRY HELPERS
+   ========================================================= */
+function rdpSimplify(pts, eps){
+  if (pts.length < 3) return pts.slice();
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length-1] = 1;
+  const stack = [[0, pts.length-1]];
+  while (stack.length){
+    const [a,b] = stack.pop();
+    const ax = pts[a].x, ay = pts[a].y, bx = pts[b].x, by = pts[b].y;
+    const dx = bx-ax, dy = by-ay, dd = dx*dx+dy*dy;
+    let maxD = -1, maxI = -1;
+    for (let i=a+1;i<b;i++){
+      let d;
+      if (dd === 0){ const ex=pts[i].x-ax, ey=pts[i].y-ay; d = ex*ex+ey*ey; }
+      else {
+        const t = Math.max(0, Math.min(1, ((pts[i].x-ax)*dx+(pts[i].y-ay)*dy)/dd));
+        const px = ax+t*dx, py = ay+t*dy;
+        const ex = pts[i].x-px, ey = pts[i].y-py; d = ex*ex+ey*ey;
+      }
+      if (d > maxD){ maxD = d; maxI = i; }
+    }
+    if (maxD > eps*eps){ keep[maxI]=1; stack.push([a,maxI],[maxI,b]); }
+  }
+  const out = [];
+  for (let i=0;i<pts.length;i++) if (keep[i]) out.push(pts[i]);
+  return out;
+}
+
+function chaikinRound(pts, passes){        // corner-cutting; keeps endpoints
+  let p = pts;
+  for (let k=0;k<passes;k++){
+    if (p.length < 3) break;
+    const q = [p[0]];
+    for (let i=0;i<p.length-1;i++){
+      const a=p[i], b=p[i+1];
+      q.push({x:a.x*0.75+b.x*0.25, y:a.y*0.75+b.y*0.25});
+      q.push({x:a.x*0.25+b.x*0.75, y:a.y*0.25+b.y*0.75});
+    }
+    q.push(p[p.length-1]); p = q;
+  }
+  return p;
+}
+
+function resamplePath(pts, spacing){
+  if (pts.length < 2) return null;
+  const out = [ {x:pts[0].x, y:pts[0].y} ];
+  let carry = 0;
+  for (let i=1;i<pts.length;i++){
+    let ax = pts[i-1].x, ay = pts[i-1].y;
+    const bx = pts[i].x, by = pts[i].y;
+    let seg = Math.hypot(bx-ax, by-ay);
+    while (carry + seg >= spacing){
+      const t = (spacing - carry) / seg;
+      ax = ax + (bx-ax)*t; ay = ay + (by-ay)*t;
+      out.push({x:ax, y:ay});
+      seg = Math.hypot(bx-ax, by-ay);
+      carry = 0;
+    }
+    carry += seg;
+  }
+  const last = pts[pts.length-1];
+  const tail = out[out.length-1];
+  if (Math.hypot(last.x-tail.x, last.y-tail.y) > spacing*0.3) out.push({x:last.x, y:last.y});
+  return out.length >= 2 ? out : null;
+}
+
+function pathLength(pts){
+  let L = 0;
+  for (let i=1;i<pts.length;i++) L += Math.hypot(pts[i].x-pts[i-1].x, pts[i].y-pts[i-1].y);
+  return L;
+}
+
+/* =========================================================
+   RASTER → STROKES
+   ========================================================= */
+function binarize(imgData, w, h){
+  const d = imgData.data, g = new Float32Array(w*h);
+  let mean = 0, transparent = 0;
+  for (let i=0;i<w*h;i++){
+    const a = d[i*4+3];
+    if (a < 128) transparent++;
+    g[i] = 0.299*d[i*4] + 0.587*d[i*4+1] + 0.114*d[i*4+2];
+    mean += g[i];
+  }
+  mean /= (w*h);
+  const bin = new Uint8Array(w*h);
+  const thr = CONFIG.threshold;
+  if (transparent > w*h*0.05 && CONFIG.polarity === 'auto'){
+    // transparent PNG: any visible pixel is ink, whatever its colour
+    for (let i=0;i<w*h;i++) bin[i] = d[i*4+3] > 128 ? 1 : 0;
+  } else {
+    let inkIsDark;
+    if (CONFIG.polarity === 'dark') inkIsDark = true;
+    else if (CONFIG.polarity === 'light') inkIsDark = false;
+    else inkIsDark = mean > 127;            // bright image → dark ink
+    for (let i=0;i<w*h;i++){
+      const opaque = d[i*4+3] > 128;
+      bin[i] = opaque && (inkIsDark ? g[i] < thr : g[i] > thr) ? 1 : 0;
+    }
+  }
+  // clear a 1px border so neighbourhood lookups never go out of bounds
+  for (let x=0;x<w;x++){ bin[x]=0; bin[(h-1)*w+x]=0; }
+  for (let y=0;y<h;y++){ bin[y*w]=0; bin[y*w+w-1]=0; }
+  return bin;
+}
+
+/* Zhang-Suen thinning, chunked so the page stays responsive */
+async function thinSkeleton(bin, w, h){
+  const N = [-w, -w+1, 1, w+1, w, w-1, -1, -w-1];   // p2..p9 clockwise from north
+  const toClear = [];
+  let changed = true, iter = 0;
+  while (changed && iter < 220){
+    changed = false;
+    for (let step=0; step<2; step++){
+      toClear.length = 0;
+      for (let y=1;y<h-1;y++){
+        const row = y*w;
+        for (let x=1;x<w-1;x++){
+          const i = row + x;
+          if (!bin[i]) continue;
+          const p = [bin[i+N[0]],bin[i+N[1]],bin[i+N[2]],bin[i+N[3]],
+                     bin[i+N[4]],bin[i+N[5]],bin[i+N[6]],bin[i+N[7]]];
+          const B = p[0]+p[1]+p[2]+p[3]+p[4]+p[5]+p[6]+p[7];
+          if (B < 2 || B > 6) continue;
+          let A = 0;
+          for (let k=0;k<8;k++) if (p[k]===0 && p[(k+1)%8]===1) A++;
+          if (A !== 1) continue;
+          if (step===0){
+            if (p[0]*p[2]*p[4] !== 0) continue;   // p2*p4*p6
+            if (p[2]*p[4]*p[6] !== 0) continue;   // p4*p6*p8
+          } else {
+            if (p[0]*p[2]*p[6] !== 0) continue;   // p2*p4*p8
+            if (p[0]*p[4]*p[6] !== 0) continue;   // p2*p6*p8
+          }
+          toClear.push(i);
+        }
+      }
+      if (toClear.length){ changed = true; for (const i of toClear) bin[i] = 0; }
+    }
+    iter++;
+    if (iter % 8 === 0) await new Promise(r=>requestAnimationFrame(r));
+  }
+  return bin;
+}
+
+/* walk the 1px skeleton into polylines, continuing straight through junctions */
+function traceSkeleton(skel, w, h){
+  const N8 = [-w,-w+1,1,w+1,w,w-1,-1,-w-1];
+  const DX = [0,1,1,1,0,-1,-1,-1], DY = [-1,-1,0,1,1,1,0,-1];
+  const deg = new Uint8Array(w*h);
+  const pixels = [];
+  for (let y=1;y<h-1;y++) for (let x=1;x<w-1;x++){
+    const i = y*w+x;
+    if (!skel[i]) continue;
+    let c = 0;
+    for (let k=0;k<8;k++) if (skel[i+N8[k]]) c++;
+    deg[i] = c; pixels.push(i);
+  }
+  const visited = new Uint8Array(w*h);
+  const paths = [];
+
+  function walk(start){
+    const path = [start];
+    visited[start] = 1;
+    let cur = start, dx = 0, dy = 0;
+    while (true){
+      let best = -1, bestScore = -2;
+      for (let k=0;k<8;k++){
+        const n = cur + N8[k];
+        if (!skel[n] || visited[n]) continue;
+        const score = (dx===0 && dy===0) ? 0 : (DX[k]*dx + DY[k]*dy);
+        if (score > bestScore){ bestScore = score; best = k; }
+      }
+      if (best < 0) break;
+      const nxt = cur + N8[best];
+      visited[nxt] = 1;
+      path.push(nxt);
+      const len = Math.hypot(DX[best], DY[best]);
+      dx = DX[best]/len; dy = DY[best]/len;
+      cur = nxt;
+    }
+    if (path.length >= 2)
+      paths.push(path.map(i => ({x: i % w, y: Math.floor(i / w)})));
+  }
+
+  for (const i of pixels) if (deg[i] === 1 && !visited[i]) walk(i);   // open strokes
+  for (const i of pixels) if (!visited[i] && deg[i] > 0)  walk(i);    // loops
+  return paths;
+}
+
+async function processImage(){
+  if (!srcImage) return;
+  const busy = document.getElementById('busy');
+  busy.style.display = 'flex';
+  await new Promise(r=>requestAnimationFrame(r));
+
+  const scale = Math.min(1, PROC_MAX / Math.max(srcImage.width, srcImage.height));
+  procW = Math.max(4, Math.round(srcImage.width * scale));
+  procH = Math.max(4, Math.round(srcImage.height * scale));
+  const oc = document.createElement('canvas');
+  oc.width = procW; oc.height = procH;
+  const octx = oc.getContext('2d', { willReadFrequently:true });
+  octx.drawImage(srcImage, 0, 0, procW, procH);
+  const imgData = octx.getImageData(0, 0, procW, procH);
+
+  const bin  = binarize(imgData, procW, procH);
+  const skel = await thinSkeleton(bin, procW, procH);
+  let paths  = traceSkeleton(skel, procW, procH);
+
+  rawStrokes = [];
+  for (let p of paths){
+    p = rdpSimplify(p, CONFIG.detail);
+    p = chaikinRound(p, CONFIG.rounding);
+    if (p.length >= 2) rawStrokes.push(p);
+  }
+  busy.style.display = 'none';
+  buildDisplayStrokes();
+  resetAnim(true);
+}
+
+/* map raw strokes into the current canvas, resample, filter, order */
+function buildDisplayStrokes(){
+  strokes = [];
+  if (!rawStrokes.length || !cnv) return;
+  const margin = 0.08;
+  const availW = width  * (1 - margin*2);
+  const availH = height * (1 - margin*2);
+  const s  = Math.min(availW / procW, availH / procH);
+  const ox = (width  - procW*s) / 2;
+  const oy = (height - procH*s) / 2;
+
+  let idx = 0;
+  for (const raw of rawStrokes){
+    const mapped = raw.map(p => ({x: ox + p.x*s, y: oy + p.y*s}));
+    const pts = resamplePath(mapped, RS);
+    if (!pts) continue;
+    const len = pathLength(pts);
+    if (len < CONFIG.minStroke) continue;
+    strokes.push({ pts, len, seed: idx*137.31, speedMul: 1 });
+    idx++;
+  }
+  orderStrokes();
+  assignSpeeds();
+}
+
+function orderStrokes(){
+  const mode = CONFIG.drawOrder;
+  if (mode === 'longest'){ strokes.sort((a,b)=>b.len-a.len); }
+  else if (mode === 'leftright'){ strokes.sort((a,b)=>a.pts[0].x-b.pts[0].x); }
+  else if (mode === 'random'){
+    for (let i=strokes.length-1;i>0;i--){ const j=(Math.random()*(i+1))|0; [strokes[i],strokes[j]]=[strokes[j],strokes[i]]; }
+  }
+  else { // nearest: greedy pen travel, may reverse a stroke to enter at the near end
+    const rest = strokes.slice(); const out = [];
+    let px = 0, py = 0;
+    while (rest.length){
+      let bi = 0, bd = Infinity, flip = false;
+      for (let i=0;i<rest.length;i++){
+        const a = rest[i].pts[0], b = rest[i].pts[rest[i].pts.length-1];
+        const da = (a.x-px)**2 + (a.y-py)**2;
+        const db = (b.x-px)**2 + (b.y-py)**2;
+        if (da < bd){ bd = da; bi = i; flip = false; }
+        if (db < bd){ bd = db; bi = i; flip = true; }
+      }
+      const s = rest.splice(bi,1)[0];
+      if (flip) s.pts.reverse();
+      const e = s.pts[s.pts.length-1]; px = e.x; py = e.y;
+      out.push(s);
+    }
+    strokes = out;
+  }
+}
+
+function assignSpeeds(){
+  for (const s of strokes){
+    const n = noise(s.seed*0.01, 7.7);            // 0..1
+    s.speedMul = 1 + (n*2-1) * CONFIG.variance;   // 1 ± variance
+    if (s.speedMul < 0.15) s.speedMul = 0.15;
+  }
+}
+
+/* =========================================================
+   BUILT-IN DEMO (a small lotus, so the tool opens alive)
+   ========================================================= */
+function loadDemo(){
+  srcImage = null;
+  procW = 700; procH = 700;
+  rawStrokes = [];
+  const cx = 350, cy = 360;
+  for (let k=0;k<8;k++){                         // petals
+    const a0 = -Math.PI/2 + k*Math.PI/4;
+    const petal = [];
+    for (let t=0;t<=1.0001;t+=0.04){
+      const r = 240 * Math.sin(Math.PI*t);
+      const a = a0 + (t-0.5)*0.62;
+      petal.push({x:cx + r*Math.cos(a), y:cy + r*Math.sin(a)});
+    }
+    rawStrokes.push(petal);
+  }
+  const ring = [];                               // centre ring
+  for (let a=0;a<=Math.PI*2+0.001;a+=0.12) ring.push({x:cx+70*Math.cos(a), y:cy+70*Math.sin(a)});
+  rawStrokes.push(ring);
+  const spiral = [];                             // inner spiral
+  for (let a=0;a<Math.PI*4;a+=0.14) spiral.push({x:cx + a*11*Math.cos(a), y:cy + a*11*Math.sin(a)});
+  rawStrokes.push(spiral);
+  buildDisplayStrokes();
+  resetAnim(true);
+  toast('demo loaded — upload your own image any time');
+}
+
+/* =========================================================
+   ANIMATION
+   ========================================================= */
+function resetAnim(rebuildBuffer){
+  anim.idx = 0; anim.dist = 0; anim.pauseLeft = 0;
+  anim.phase = 'draw'; anim.t = 0; anim.fadeA = 1; anim.playing = true;
+  if (rebuildBuffer) rebuildStaticBuffer();
+}
+
+function togglePlay(){ anim.playing = !anim.playing; }
+
+function cycleEnded(){
+  if (recording && recWaitCycle){ stopRecording(); return; }
+}
+
+function advanceAnim(dt){
+  if (!strokes.length || !anim.playing) return;
+  const A = anim;
+
+  if (A.phase === 'draw'){
+    if (A.pauseLeft > 0){ A.pauseLeft -= dt; return; }
+    if (A.idx >= strokes.length){ A.phase = 'hold'; A.t = CONFIG.hold; return; }
+    const s = strokes[A.idx];
+    let sp = CONFIG.speed * s.speedMul;
+    if (CONFIG.easing){
+      const f = Math.min(1, Math.max(0, A.dist / Math.max(1, s.len)));
+      sp *= 0.3 + 0.7 * Math.sin(Math.PI * Math.min(0.999, Math.max(0.001, f*0.9+0.05)));
+    }
+    A.dist += sp * dt;
+    if (A.dist >= s.len){
+      stampStroke(A.idx);
+      A.idx++; A.dist = 0;
+      A.pauseLeft = CONFIG.strokePause * (0.6 + 0.8*Math.random());
+      if (A.idx >= strokes.length){ A.phase = 'hold'; A.t = CONFIG.hold; }
+    }
+  }
+  else if (A.phase === 'hold'){
+    A.t -= dt;
+    if (A.t <= 0){
+      if (!CONFIG.loop){ A.phase = 'done'; cycleEnded(); return; }
+      if (CONFIG.loopStyle === 'fade'){ A.phase = 'fade'; A.t = 0.7; }
+      else if (CONFIG.loopStyle === 'undraw'){
+        A.phase = 'undraw'; A.idx = strokes.length - 1;
+        A.dist = strokes[A.idx].len; rebuildStaticBuffer();
+      }
+      else { cycleEnded(); resetAnim(true); }
+    }
+  }
+  else if (A.phase === 'fade'){
+    A.t -= dt; A.fadeA = Math.max(0, A.t / 0.7);
+    if (A.t <= 0){ cycleEnded(); resetAnim(true); }
+  }
+  else if (A.phase === 'undraw'){
+    const s = strokes[A.idx];
+    A.dist -= CONFIG.speed * 1.4 * s.speedMul * dt;
+    if (A.dist <= 0){
+      A.idx--;
+      if (A.idx < 0){ cycleEnded(); resetAnim(true); return; }
+      A.dist = strokes[A.idx].len;
+      rebuildStaticBuffer();
+    }
+  }
+}
+
+/* =========================================================
+   RENDERING
+   ========================================================= */
+function jitterPoint(p, seed, t){
+  const j = CONFIG.jitter;
+  if (j <= 0) return p;
+  const s = 0.02;
+  const jx = (noise(p.x*s, p.y*s, seed + t) - 0.5) * 2 * j;
+  const jy = (noise(p.x*s + 90, p.y*s + 90, seed + t) - 0.5) * 2 * j;
+  return { x: p.x + jx, y: p.y + jy };
+}
+
+function applyGlow(ctx){
+  if (CONFIG.glow > 0){
+    ctx.shadowBlur  = CONFIG.glow;
+    ctx.shadowColor = CONFIG.glowUseLine ? CONFIG.lineColor : CONFIG.glowColor;
+  } else ctx.shadowBlur = 0;
+}
+function clearGlow(ctx){ ctx.shadowBlur = 0; }
+
+function coreColor(){
+  const c = color(CONFIG.lineColor);
+  return lerpColor(c, color(255,255,255), 0.75);
+}
+
+/* draw one stroke onto graphics g up to length uptoLen */
+function drawStroke(g, s, uptoLen, seedT){
+  const ctx = g.drawingContext;
+  const nPts = Math.min(s.pts.length, Math.floor(uptoLen / RS) + 1);
+  if (nPts < 2 && CONFIG.lineType !== 'dotted') return;
+  applyGlow(ctx);
+  g.noFill();
+  g.strokeCap(ROUND); g.strokeJoin(ROUND);
+  const t = CONFIG.boil ? seedT : 0;
+
+  if (CONFIG.lineType === 'solid' || CONFIG.lineType === 'rough'){
+    const passes = CONFIG.lineType === 'rough' ? 3 : 1;
+    for (let pass=0; pass<passes; pass++){
+      const c = color(CONFIG.lineColor);
+      if (CONFIG.lineType === 'rough') c.setAlpha(110);
+      g.stroke(c); g.strokeWeight(CONFIG.weight * (CONFIG.lineType==='rough' ? 0.8 : 1));
+      g.beginShape();
+      for (let i=0;i<nPts;i++){
+        const p = jitterPoint(s.pts[i], s.seed + pass*31.7, t + pass*11);
+        g.vertex(p.x, p.y);
+      }
+      g.endShape();
+    }
+    if (CONFIG.hotCore && CONFIG.lineType === 'solid'){
+      clearGlow(ctx);
+      g.stroke(coreColor()); g.strokeWeight(Math.max(0.4, CONFIG.weight*0.4));
+      g.beginShape();
+      for (let i=0;i<nPts;i++){
+        const p = jitterPoint(s.pts[i], s.seed, t);
+        g.vertex(p.x, p.y);
+      }
+      g.endShape();
+    }
+  }
+
+  else if (CONFIG.lineType === 'taper'){
+    for (let i=1;i<nPts;i++){
+      const f = i / s.pts.length;
+      const edge = Math.min(1, Math.min(f, 1-f) / 0.12);
+      const wv = CONFIG.weight * edge * (0.55 + 0.9 * noise(i*0.08, s.seed));
+      const a = jitterPoint(s.pts[i-1], s.seed, t);
+      const b = jitterPoint(s.pts[i],   s.seed, t);
+      g.stroke(CONFIG.lineColor); g.strokeWeight(Math.max(0.3, wv));
+      g.line(a.x, a.y, b.x, b.y);
+    }
+  }
+
+  else if (CONFIG.lineType === 'dashed'){
+    const period = CONFIG.dashLen + CONFIG.gapLen;
+    g.stroke(CONFIG.lineColor); g.strokeWeight(CONFIG.weight);
+    let open = false;
+    g.beginShape();
+    for (let i=0;i<nPts;i++){
+      const d = i * RS;
+      const on = (d % period) < CONFIG.dashLen;
+      const p = jitterPoint(s.pts[i], s.seed, t);
+      if (on){ g.vertex(p.x, p.y); open = true; }
+      else if (open){ g.endShape(); g.beginShape(); open = false; }
+    }
+    g.endShape();
+  }
+
+  else if (CONFIG.lineType === 'dotted'){
+    g.noStroke();
+    const step = Math.max(2, CONFIG.dotSpacing);
+    let k = 0;
+    for (let d=0; d<=uptoLen && d<=s.len; d+=step, k++){
+      const i = Math.min(s.pts.length-1, Math.round(d / RS));
+      const p = jitterPoint(s.pts[i], s.seed, t);
+      let c;
+      if (CONFIG.multicolor){
+        const h = Math.floor(noise(k*0.35, s.seed) * 360);
+        c = color(`hsl(${h}, 85%, 72%)`);
+      } else c = color(CONFIG.lineColor);
+      g.fill(c);
+      g.circle(p.x, p.y, CONFIG.weight * 1.6);
+      if (CONFIG.hotCore){
+        clearGlow(ctx);
+        g.fill(255, 255, 255, 200);
+        g.circle(p.x, p.y, CONFIG.weight * 0.6);
+        applyGlow(ctx);
+      }
+    }
+  }
+  clearGlow(ctx);
+}
+
+function stampStroke(i){ drawStroke(bufferG, strokes[i], strokes[i].len + RS, boilSeed); }
+
+function rebuildStaticBuffer(){
+  if (!bufferG) return;
+  bufferG.clear();
+  for (let i=0;i<anim.idx && i<strokes.length;i++)
+    drawStroke(bufferG, strokes[i], strokes[i].len + RS, boilSeed);
+}
+
+/* =========================================================
+   P5 SKETCH
+   ========================================================= */
+function canvasDims(){
+  if (CONFIG.canvasSize === 'fit') return [windowWidth, windowHeight];
+  const [w,h] = CONFIG.canvasSize.split('x').map(Number);
+  return [w,h];
+}
+function fitCanvasCSS(){
+  if (CONFIG.canvasSize === 'fit'){
+    cnv.elt.style.width=''; cnv.elt.style.height='';
+    cnv.elt.style.position=''; cnv.elt.style.left=''; cnv.elt.style.top='';
+    return;
+  }
+  const s = Math.min(windowWidth / width, windowHeight / height);
+  cnv.elt.style.width  = Math.round(width  * s) + 'px';
+  cnv.elt.style.height = Math.round(height * s) + 'px';
+  cnv.elt.style.position = 'absolute';
+  cnv.elt.style.left = Math.round((windowWidth  - width *s)/2) + 'px';
+  cnv.elt.style.top  = Math.round((windowHeight - height*s)/2) + 'px';
+}
+
+function setup(){
+  const [w,h] = canvasDims();
+  cnv = createCanvas(w, h);
+  fitCanvasCSS();
+  pixelDensity(1);
+  bufferG = createGraphics(w, h);
+  bufferG.pixelDensity(1);
+  buildPanel();
+  loadDemo();
+}
+
+function windowResized(){
+  const [w,h] = canvasDims();
+  resizeCanvas(w, h);
+  bufferG = createGraphics(w, h);
+  bufferG.pixelDensity(1);
+  fitCanvasCSS();
+  buildDisplayStrokes();
+  resetAnim(true);
+}
+
+function applyCanvasSize(){ windowResized(); }
+
+function draw(){
+  const dt = Math.min(0.05, deltaTime / 1000);
+
+  if (CONFIG.boil && CONFIG.jitter > 0){
+    boilTimer += dt;
+    if (boilTimer >= 1 / CONFIG.boilFps){
+      boilTimer = 0;
+      boilSeed = Math.random() * 1000;
+      rebuildStaticBuffer();
+    }
+  }
+
+  advanceAnim(dt);
+
+  background(CONFIG.bg);
+  const ctx = drawingContext;
+  ctx.save();
+  if (anim.phase === 'fade') ctx.globalAlpha = anim.fadeA;
+
+  image(bufferG, 0, 0);
+
+  if (strokes.length){
+    if (anim.phase === 'draw' && anim.idx < strokes.length && anim.pauseLeft <= 0)
+      drawStroke(window, strokes[anim.idx], anim.dist, boilSeed);
+    else if (anim.phase === 'undraw' && anim.idx >= 0)
+      drawStroke(window, strokes[anim.idx], anim.dist, boilSeed);
+  } else {
+    noStroke(); fill(120);
+    textFont('DM Mono'); textSize(12); textAlign(CENTER, CENTER);
+    text('upload a line illustration — or press S for settings', width/2, height/2);
+  }
+  ctx.restore();
+}
+
+/* =========================================================
+   RECORDING + EXPORT
+   ========================================================= */
+function toggleRecording(){ recording ? stopRecording() : startRecording(); }
+
+function startRecording(){
+  if (!strokes.length){ toast('nothing to record — load an image first'); return; }
+  const stream = cnv.elt.captureStream(60);
+  const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+    ? 'video/webm;codecs=vp9' : 'video/webm';
+  recChunks = [];
+  recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 12_000_000 });
+  recorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
+  recorder.onstop = () => {
+    const blob = new Blob(recChunks, { type: 'video/webm' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'line-draw.webm';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+  };
+  resetAnim(true);
+  recorder.start();
+  recording = true; recWaitCycle = true;
+  const b = document.getElementById('rec-btn');
+  if (b){ b.textContent = 'recording… (stop)'; b.classList.add('rec-on'); }
+  toast('recording one full cycle');
+}
+
+function stopRecording(){
+  if (recorder && recorder.state !== 'inactive') recorder.stop();
+  recording = false; recWaitCycle = false;
+  const b = document.getElementById('rec-btn');
+  if (b){ b.textContent = 'record video'; b.classList.remove('rec-on'); }
+  toast('saved line-draw.webm');
+}
+
+function savePNG(){
+  const a = document.createElement('a');
+  a.href = cnv.elt.toDataURL('image/png');
+  a.download = 'line-draw.png';
+  a.click();
+}
+
+function saveSettings(){
+  const blob = new Blob([JSON.stringify(CONFIG, null, 2)], { type:'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'line-draw-settings.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+}
+
+function applySettings(obj){
+  // only known CONFIG keys are applied; anything else in the file is ignored
+  let needsReprocess = false, needsRebuild = false;
+  for (const k of Object.keys(DEFAULTS)){
+    if (!(k in obj)) continue;
+    if (CONFIG[k] === obj[k]) continue;
+    CONFIG[k] = obj[k];
+    if (REPROCESS_KEYS.includes(k)) needsReprocess = true;
+    if (REBUILD_KEYS.includes(k) || k === 'variance') needsRebuild = true;
+  }
+  refreshPanel();
+  if (needsReprocess && srcImage) processImage();
+  else if (needsRebuild){ buildDisplayStrokes(); resetAnim(true); }
+  applyCanvasSize();
+}
+
+function resetDefaults(){
+  applySettings(JSON.parse(JSON.stringify(DEFAULTS)));
+  toast('defaults restored');
+}
+
+/* =========================================================
+   PANEL
+   ========================================================= */
+const panelEls = [];
+
+function buildPanel(){
+  const panel = document.getElementById('panel');
+  panel.innerHTML = '';
+  const h = document.createElement('h1'); h.textContent = 'Line Draw';
+  const sub = document.createElement('div'); sub.className = 'sub';
+  sub.textContent = 'animate line illustrations · press S to hide';
+  panel.appendChild(h); panel.appendChild(sub);
+
+  for (const b of BINDINGS){
+    if (b.section){
+      const d = document.createElement('div'); d.className = 'section';
+      d.textContent = b.section; panel.appendChild(d); continue;
+    }
+    if (b.type === 'buttons'){
+      const row = document.createElement('div'); row.className = 'btnrow';
+      for (const bt of b.buttons){
+        const el = document.createElement('button');
+        el.textContent = bt.label;
+        if (bt.id) el.id = bt.id;
+        el.addEventListener('click', bt.act);
+        row.appendChild(el);
+      }
+      panel.appendChild(row); continue;
+    }
+    if (b.type === 'hint'){
+      const d = document.createElement('div'); d.className = 'hint';
+      d.textContent = b.text; panel.appendChild(d); continue;
+    }
+
+    const row = document.createElement('div'); row.className = 'row';
+    const label = document.createElement('label'); label.textContent = b.label;
+    row.appendChild(label);
+    let input, valEl = null;
+
+    if (b.type === 'range'){
+      input = document.createElement('input');
+      input.type = 'range'; input.min = b.min; input.max = b.max; input.step = b.step;
+      input.value = CONFIG[b.key];
+      valEl = document.createElement('span'); valEl.className = 'val';
+      valEl.textContent = CONFIG[b.key];
+      input.addEventListener('input', ()=>{
+        CONFIG[b.key] = parseFloat(input.value);
+        valEl.textContent = input.value;
+        onConfigChange(b.key);
+      });
+      row.appendChild(input); row.appendChild(valEl);
+    }
+    else if (b.type === 'color'){
+      input = document.createElement('input');
+      input.type = 'color'; input.value = CONFIG[b.key];
+      input.addEventListener('input', ()=>{ CONFIG[b.key] = input.value; onConfigChange(b.key); });
+      row.appendChild(input);
+    }
+    else if (b.type === 'select'){
+      input = document.createElement('select');
+      for (const [v, txt] of b.options){
+        const o = document.createElement('option'); o.value = v; o.textContent = txt;
+        input.appendChild(o);
+      }
+      input.value = CONFIG[b.key];
+      input.addEventListener('change', ()=>{ CONFIG[b.key] = input.value; onConfigChange(b.key); });
+      row.appendChild(input);
+    }
+    else if (b.type === 'check'){
+      input = document.createElement('input');
+      input.type = 'checkbox'; input.checked = CONFIG[b.key];
+      input.addEventListener('change', ()=>{ CONFIG[b.key] = input.checked; onConfigChange(b.key); });
+      row.appendChild(input);
+    }
+
+    panel.appendChild(row);
+    panelEls.push({ binding:b, row, input, valEl });
+  }
+  refreshVisibility();
+}
+
+let reprocessTimer = null;
+function onConfigChange(key){
+  refreshVisibility();
+  if (REPROCESS_KEYS.includes(key)){
+    if (srcImage){
+      clearTimeout(reprocessTimer);
+      reprocessTimer = setTimeout(processImage, 260);   // debounce slider drags
+    } else { buildDisplayStrokes(); resetAnim(true); }
+    return;
+  }
+  if (REBUILD_KEYS.includes(key)){ buildDisplayStrokes(); resetAnim(true); return; }
+  if (key === 'variance'){ assignSpeeds(); return; }
+  if (key === 'canvasSize'){ applyCanvasSize(); return; }
+  // live keys (colour, weight, glow, jitter …) redraw the cached strokes
+  rebuildStaticBuffer();
+}
+
+function refreshVisibility(){
+  for (const pe of panelEls){
+    if (pe.binding.showIf) pe.row.style.display = pe.binding.showIf() ? 'flex' : 'none';
+  }
+}
+
+function refreshPanel(){
+  for (const pe of panelEls){
+    const b = pe.binding, v = CONFIG[b.key];
+    if (b.type === 'check') pe.input.checked = v;
+    else pe.input.value = v;
+    if (pe.valEl) pe.valEl.textContent = v;
+  }
+  refreshVisibility();
+}
+
+/* =========================================================
+   FILE INPUT + DRAG & DROP + KEYS
+   ========================================================= */
+function loadImageFile(file){
+  if (!file || !/image\/(png|jpeg)/.test(file.type)){ toast('png or jpeg only'); return; }
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = ()=>{ srcImage = img; processImage(); URL.revokeObjectURL(url); };
+  img.src = url;
+}
+
+document.getElementById('file-in').addEventListener('change', e => {
+  loadImageFile(e.target.files[0]); e.target.value = '';
+});
+document.getElementById('settings-in').addEventListener('change', e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  f.text().then(txt => {
+    try { applySettings(JSON.parse(txt)); toast('settings loaded'); }
+    catch(err){ toast('could not read settings file'); }
+  });
+});
+
+const dropHint = document.getElementById('drop-hint');
+window.addEventListener('dragover', e => { e.preventDefault(); dropHint.style.display = 'flex'; });
+window.addEventListener('dragleave', e => { if (e.relatedTarget === null) dropHint.style.display = 'none'; });
+window.addEventListener('drop', e => {
+  e.preventDefault(); dropHint.style.display = 'none';
+  if (e.dataTransfer.files.length) loadImageFile(e.dataTransfer.files[0]);
+});
+
+function toggleAbout(){
+  const a = document.getElementById('about');
+  a.style.display = a.style.display === 'block' ? 'none' : 'block';
+}
+
+let toastTimer = null;
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.opacity = 1;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>{ t.style.opacity = 0; }, 2600);
+}
+
+/* DOM-level keys — panel inputs can steal p5's keyboard state,
+   so shortcuts are read here and ignored while typing in a field */
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  const shortcuts = ['s',' ','r','v','p','?','escape'];
+  if (!shortcuts.includes(k)) return;
+  const el = document.activeElement, tag = el ? el.tagName : '';
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA'){
+    if (el.type === 'range') el.blur();   // panel focus steals keys otherwise
+    else return;
+  }
+  if (k === 's'){ document.getElementById('panel').classList.toggle('hidden'); }
+  else if (k === ' '){ e.preventDefault(); togglePlay(); }
+  else if (k === 'r'){ resetAnim(true); }
+  else if (k === 'v'){ toggleRecording(); }
+  else if (k === 'p'){ savePNG(); }
+  else if (k === '?'){ toggleAbout(); }
+  else if (k === 'escape'){ document.getElementById('about').style.display = 'none'; }
+});
+</script>
+</body>
+</html>
